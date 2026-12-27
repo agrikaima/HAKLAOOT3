@@ -1399,7 +1399,12 @@
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
       <h2 style="margin:0">🧺 קטיף</h2>
-      <button class="btn btn-outline btn-sm" onclick="loadHarvest()">🔄 רענן</button>
+      <div style="display:flex;gap:7px;flex-wrap:wrap">
+        <button class="btn btn-sm" id="harvest-form-btn" onclick="openHarvestForm()"
+                style="background:var(--green);color:#fff;border:none">📝 רישום קטיף חדש</button>
+        <button class="btn btn-outline btn-sm" onclick="openHarvestSheet()">📊 גיליון</button>
+        <button class="btn btn-outline btn-sm" onclick="loadHarvest()">🔄 רענן</button>
+      </div>
     </div>
     <div id="harvestSummary" style="margin-top:14px"></div>
     <div id="harvestList" style="margin-top:14px">טוען...</div>
@@ -1477,12 +1482,15 @@
       <button class="btn btn-outline btn-sm" onclick="pullFromSheets()">⬇️ משוך מהגיליון</button>
       <button class="btn btn-outline btn-sm" onclick="showVersions()">🕘 היסטוריית גרסאות</button>
       <button class="btn btn-outline btn-sm" onclick="setUserName()">👤 שם המשתמש</button>
+      <button class="btn btn-outline btn-sm" onclick="cleanEmptySeasons()"
+              title="מוחק עונות שאין בהן אף ערוגה משובצת — שאריות הקלדה">🧹 נקה עונות ריקות</button>
       <button class="btn btn-outline btn-sm" onclick="setAllTraySizes()"
               title="כמה שתילים יוצאים ממגש בפועל — משפיע על ספירת מגשים ועל מחיר לשתיל">🧺 גודל מגש לכל הזנים</button>
             <a href="hashkaya.html" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none">💧 תכנון השקיה</a>
       <a href="tochnit.html" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none">📋 תוכנית העונה</a>
       <a href="risus.html" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none">🧪 מחשבון ריסוס</a>
       <a href="yomi.html" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none">📋 דף עבודה יומי</a>
+      <a href="shavua.html" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none">🚚 הגעת שתילים לצוות</a>
       <a href="madrich.html" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none">📖 מדריך</a>
       <a href="https://noar-sw.netlify.app/" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none">🧑‍🤝‍🧑 אפליקציית עו"ס</a>
     </div>
@@ -1500,6 +1508,31 @@
         <li>אחרי שינוי בקוד — לפרוס מחדש כגרסה חדשה</li>
       </ul>
     </div>
+  </div>
+
+  <div class="card">
+    <div class="section-label">🧺 קטיף — טופס וגיליון</div>
+    <div style="font-size:.78rem;color:var(--muted);margin-bottom:10px;line-height:1.55">
+      הקטיף לא יושב בגיליון של נבט. הוא מגיע מ<b>טופס גוגל</b> שממלאים בשדה,
+      והתשובות נוחתות בגיליון נפרד משלו. כאן שומרים את שתי הכתובות,
+      כדי שאפשר יהיה להגיע אליהן מלשונית הקטיף בלי לחפש.
+    </div>
+    <div class="fg">
+      <label>קישור לטופס הקטיף (למילוי בשדה)</label>
+      <input type="url" id="cfg-harvest-form" placeholder="https://docs.google.com/forms/d/e/.../viewform" dir="ltr"
+             onchange="saveHarvestUrls()">
+    </div>
+    <div class="fg">
+      <label>קישור לגיליון תשובות הקטיף</label>
+      <input type="url" id="cfg-harvest-sheet" placeholder="https://docs.google.com/spreadsheets/d/..." dir="ltr"
+             onchange="saveHarvestUrls()">
+    </div>
+    <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:4px">
+      <button class="btn btn-outline btn-sm" onclick="openHarvestForm()">📝 פתח את הטופס</button>
+      <button class="btn btn-outline btn-sm" onclick="copyHarvestForm()">🔗 העתק קישור לצוות</button>
+      <button class="btn btn-outline btn-sm" onclick="openHarvestSheet()">📊 פתח את הגיליון</button>
+    </div>
+    <div id="harvest-urls-hint" style="font-size:.74rem;color:var(--muted);margin-top:8px;line-height:1.5"></div>
   </div>
 
   <div class="card">
@@ -1718,12 +1751,35 @@
 <div id="toast"></div>
 
 <script>
-let plantings      = JSON.parse(localStorage.getItem('plantings')      || '[]');
-let financeData    = JSON.parse(localStorage.getItem('financeData')    || '{}');  
-let tasks          = JSON.parse(localStorage.getItem('tasks')          || '[]');
-let procurements   = JSON.parse(localStorage.getItem('procurements')   || '[]');
-let plantSpecies   = JSON.parse(localStorage.getItem('plantSpecies')   || '[]');
-let plantDefs      = JSON.parse(localStorage.getItem('plantDefs')      || '[]');
+
+/* ══════ טעינה בטוחה מ-localStorage ══════
+   JSON.parse(localStorage.getItem(k) || '[]') נראה מוגן, אבל הוא
+   מגן רק על מפתח חסר. אם הערך השמור הוא המחרוזת "null" — וזה קורה
+   אחרי סנכרון שבו השדה היה ריק — JSON.parse מחזיר null, וכל קריאה
+   ל-.length או .forEach נופלת. כך נשברה לשונית רכש: wishlist היה
+   null, ו-renderWishlist קרס על wishlist.length.
+   כאן גם סוג הערך נבדק: מערך שחזר כאובייקט לא יפיל את האפליקציה. */
+function _lsLoad(key, fallback) {
+  try {
+    var raw = localStorage.getItem(key);
+    if (raw === null || raw === '' || raw === 'null' || raw === 'undefined') return fallback;
+    var val = JSON.parse(raw);
+    if (val === null || val === undefined) return fallback;
+    if (Array.isArray(fallback) && !Array.isArray(val)) return fallback;
+    if (fallback && typeof fallback === 'object' && !Array.isArray(fallback)
+        && (typeof val !== 'object' || Array.isArray(val))) return fallback;
+    return val;
+  } catch (e) {
+    console.warn('לא הצלחתי לקרוא את ' + key + ' — משתמש בברירת מחדל', e);
+    return fallback;
+  }
+}
+let plantings      = _lsLoad('plantings', []);
+let financeData    = _lsLoad('financeData', {});  
+let tasks          = _lsLoad('tasks', []);
+let procurements   = _lsLoad('procurements', []);
+let plantSpecies   = _lsLoad('plantSpecies', []);
+let plantDefs      = _lsLoad('plantDefs', []);
 // normalize season strings on load and save back if changed
 (function() {
   var changed = false;
@@ -1739,14 +1795,14 @@ var ROT_OVERDUE_DAYS = 7;   /* אחרי כמה ימים לסמן ערוגה של
 let _rotPaintOrient = 'along'; // 'along' = לאורך (שלוחות מלאות), 'across' = לרוחב (רוחב מלא, אורך חלקי)
 const _rotCropColors = {};
 const CROP_PALETTE = ['#16a34a','#7c3aed','#0891b2','#b45309','#ea580c','#be123c','#0d9488','#4d7c0f','#1d4ed8','#9a3412','#6b21a8','#0369a1'];
-let orderOverrides = JSON.parse(localStorage.getItem('orderOverrides') || '{}');
-let rotationPlan   = JSON.parse(localStorage.getItem('rotationPlan')   || '{}');
+let orderOverrides = _lsLoad('orderOverrides', {});
+let rotationPlan   = _lsLoad('rotationPlan', {});
 var _rotUndoStack = [JSON.stringify(rotationPlan)];  
-let rotationNotes    = JSON.parse(localStorage.getItem('rotationNotes')    || '{}');
-let rotationDelivery  = JSON.parse(localStorage.getItem('rotationDelivery')  || '{}');
-let rotationClearance = JSON.parse(localStorage.getItem('rotationClearance') || '{}');
-let rotationGrowDays  = JSON.parse(localStorage.getItem('rotationGrowDays')  || '{}');
-let settings       = JSON.parse(localStorage.getItem('settings')       || '{}');
+let rotationNotes    = _lsLoad('rotationNotes', {});
+let rotationDelivery  = _lsLoad('rotationDelivery', {});
+let rotationClearance = _lsLoad('rotationClearance', {});
+let rotationGrowDays  = _lsLoad('rotationGrowDays', {});
+let settings       = _lsLoad('settings', {});
 let activeFilter   = '';
 if (!settings.fields)   settings.fields   = [];
 if (!settings.procCats) settings.procCats = ['השקייה','גרעיני חמניה','כללי'];
@@ -2125,7 +2181,7 @@ const FIELD_DEFS = [
 ];
 // apply saved overrides
 (function(){
-  var saved = JSON.parse(localStorage.getItem('fieldDefs') || 'null');
+  var saved = _lsLoad('fieldDefs', null);
   if (saved && Array.isArray(saved)) { FIELD_DEFS.length = 0; saved.forEach(function(f){ FIELD_DEFS.push(f); }); }
 })();
 
@@ -2221,7 +2277,7 @@ const CROP_FAMILY = {
 };
 
 // קבוצות ירקות לשיבוץ מהיר
-let cropGroups = JSON.parse(localStorage.getItem('cropGroups') || 'null') || [
+let cropGroups = _lsLoad('cropGroups', null) || [
   { label:'מגוון אביב/סתיו', crops:'כרישה,שומר,סלק,קולורבי' },
   { label:'תפ"א', crops:'תפוח אדמה דזירה,תפוח אדמה לבן' },
 ];
@@ -2278,6 +2334,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('p-date').value = today();
   if (settings.scriptUrl) document.getElementById('cfg-url').value = settings.scriptUrl;
   if (settings.sheetUrl) document.getElementById('cfg-sheet-url').value = settings.sheetUrl;
+  paintHarvestUrls();
   var _sbIn = document.getElementById('cfg-sandbox');
   if (_sbIn && settings.sandboxUrl) _sbIn.value = settings.sandboxUrl;
   paintSandbox();
@@ -3611,6 +3668,32 @@ function normSeason(s) {
     .replace(/סתיו\s+חורף/g,'סתיו-חורף')   // "סתיו חורף" → "סתיו-חורף"
     .replace(/אביב\s+קיץ/g,'אביב-קיץ');    // "אביב קיץ" → "אביב-קיץ"
 }
+/* ══════ עונות ריקות ══════
+   עונה שאין בה אף ערוגה משובצת היא שארית הקלדה, לא עונה. */
+function hasAnyBed(seasonName) {
+  var beds = rotationPlan[seasonName];
+  if (!beds) return false;
+  return Object.keys(beds).some(function(k) {
+    var segs = getBedSegments(beds[k]);
+    return segs.some(function(s) { return s && s.crop; });
+  });
+}
+
+function cleanEmptySeasons() {
+  var all = Object.keys(rotationPlan);
+  var empty = all.filter(function(s) { return !hasAnyBed(s); });
+  if (!empty.length) { showToast('אין עונות ריקות לנקות'); return; }
+  var shown = empty.slice(0, 8).map(function(s) { return '\u2022 ' + (s || '(ריק)'); }).join('\n');
+  if (!confirm('למחוק ' + empty.length + ' עונות ריקות מתוך ' + all.length + '?\n\n'
+      + shown + (empty.length > 8 ? '\n\u2022 ועוד ' + (empty.length - 8) : '')
+      + '\n\nאף ערוגה משובצת לא תימחק.')) return;
+  empty.forEach(function(s) { delete rotationPlan[s]; });
+  saveRotationPlan();
+  renderRotationSeasons();
+  renderRotationPlanner();
+  showToast('\ud83e\uddf9 ' + empty.length + ' עונות ריקות נמחקו');
+}
+
 function renderRotationSeasons() {
   const input = document.getElementById('rot-plan-season');
   if (!input) return;
@@ -3618,7 +3701,7 @@ function renderRotationSeasons() {
     ...DEFAULT_SEASONS.filter(s=>s!=='עונה קודמת'),
     ...plantings.map(p=>normSeason(p.season)),
     ...plantDefs.map(d=>normSeason(d.season)),
-    ...Object.keys(rotationPlan).map(normSeason)
+    ...Object.keys(rotationPlan).filter(hasAnyBed).map(normSeason)
   ])].filter(Boolean);
   const dl = document.getElementById('rot-season-list');
   if (dl) dl.innerHTML = seasons.map(s=>`<option value="${escAttr(s)}">`).join('');
@@ -3674,8 +3757,11 @@ function _renderRotationPlannerInner() {
     return;
   }
 
-  if (!rotationPlan[season]) rotationPlan[season] = {};
-  const plan = rotationPlan[season];
+  /* הציור רק קורא. קודם הוא יצר כאן עונה חדשה, והוא רץ בכל
+     הקשה — כך ש"סתיו-חורף 2026-2027" הוליד 19 עונות ריקות,
+     אות אחר אות, וכולן הופיעו ברשימה. עונה נוצרת רק כששובצת
+     משהו בפועל. */
+  const plan = rotationPlan[season] || {};
   const prevPlan = prevSeason ? (rotationPlan[prevSeason]||{}) : {};
 
   // pre-assign colors so bed rendering has them available
@@ -4638,9 +4724,22 @@ function renderRotationNeeds(season) {
                 if(seg.crop===_rotPaintCrop&&(seg.wave||1)===w) wAssigned+=(seg.meters||0);
               });
             });
-            var wDone = _mpa && wAssigned >= _mpa - 0.05;
+            /* ✓ ידני גובר על החישוב. המכסה היא הערכה — מגיעים
+               500–550 שתילים במקום 450 — ולכן משתל גמור כמעט
+               אף פעם לא נוחת בדיוק על המספר המתוכנן. */
+            var wManual = _acd && isWaveDone(_acd.id, w);
+            var wDone = wManual || (_mpa && wAssigned >= _mpa - 0.05);
             var isAct = (_rotPaintWave||1) === w;
-            waveBtns += '<button onclick="event.stopPropagation();selectPaintWave('+w+')" style="font-size:.7rem;padding:2px 7px;border-radius:10px;cursor:pointer;border:2px solid '+(isAct?'#fff':'rgba(255,255,255,.4)')+';background:'+(isAct?'rgba(255,255,255,.3)':'transparent')+';color:#fff;font-weight:'+(isAct?'700':'400')+'">'+(wDone?'✓ ':'')+'מ׳'+w+'</button>';
+            /* לחיצה על משתל שאינו הנבחר — בוחרת אותו.
+               לחיצה על הנבחר — מסמנת שהוא טופל, ועוברת לבא.
+               אותו כפתור, בלי טבלה נוספת ובלי מסך נוסף. */
+            var act = isAct && _acd
+              ? 'toggleWaveDoneAndAdvance(' + _acd.id + ',' + w + ')'
+              : 'selectPaintWave(' + w + ')';
+            var ttl = isAct
+              ? (wManual ? 'טופל — לחצי שוב לביטול' : 'לחצי שוב כדי לסמן שהמשתל טופל')
+              : 'מעבר למשתל ' + w;
+            waveBtns += '<button onclick="event.stopPropagation();'+act+'" title="'+ttl+'" style="font-size:.7rem;padding:2px 7px;border-radius:10px;cursor:pointer;border:2px solid '+(isAct?'#fff':'rgba(255,255,255,.4)')+';background:'+(wManual?'rgba(255,255,255,.45)':(isAct?'rgba(255,255,255,.3)':'transparent'))+';color:#fff;font-weight:'+(isAct?'700':'400')+'">'+(wDone?'✓ ':'')+'מ׳'+w+'</button>';
           }
         }
         var orientAlong  = _rotPaintOrient === 'along';
@@ -5556,6 +5655,50 @@ function previewOrderCalc() {
 function getOverride(defId, wave, field) {
   return orderOverrides[`${defId}_${wave}_${field}`] ?? null;
 }
+/* ══════ סימון משתל כטופל ══════
+   המכסה המחושבת היא הערכה: התכנון אומר 450 שתילים, בפועל
+   מגיעים 500–550, והיתרות נשתלות איפה שיש מקום. לכן המטרים
+   כמעט אף פעם לא נופלים בדיוק על המתוכנן, ומשתל גמור לגמרי
+   יכול להיראות חסר. הסימון כאן הוא של אורי, לא של החישוב. */
+function isWaveDone(defId, wave) {
+  return !!orderOverrides[defId + '_' + wave + '_done'];
+}
+function waveDoneAt(defId, wave) {
+  return orderOverrides[defId + '_' + wave + '_done'] || '';
+}
+/* סימון + מעבר למשתל הבא — בלחיצה אחת, מתוך סרגל הצביעה */
+function toggleWaveDoneAndAdvance(defId, wave) {
+  var key = defId + '_' + wave + '_done';
+  var wasDone = !!orderOverrides[key];
+  if (wasDone) {
+    delete orderOverrides[key];
+    localStorage.setItem('orderOverrides', JSON.stringify(orderOverrides));
+    showToast('↩ משתל ' + wave + ' חזר לטיפול');
+  } else {
+    orderOverrides[key] = today();
+    localStorage.setItem('orderOverrides', JSON.stringify(orderOverrides));
+    var cd = plantDefs.find(function(x){ return x.id === defId; });
+    var total = cd ? (cd.waves || 1) : 1;
+    if (wave < total) {
+      _rotPaintWave = wave + 1;
+      showToast('✓ משתל ' + wave + ' טופל — עובר למשתל ' + _rotPaintWave);
+    } else {
+      showToast('✓ משתל ' + wave + ' טופל — זה האחרון');
+    }
+  }
+  if (typeof renderOrderTable === 'function') renderOrderTable();
+  renderRotationPlanner();
+}
+
+function toggleWaveDone(defId, wave) {
+  var key = defId + '_' + wave + '_done';
+  if (orderOverrides[key]) delete orderOverrides[key];
+  else orderOverrides[key] = today();
+  localStorage.setItem('orderOverrides', JSON.stringify(orderOverrides));
+  if (typeof renderOrderTable === 'function') renderOrderTable();
+  if (typeof renderRotationPlanner === 'function') renderRotationPlanner();
+}
+
 function setOverride(defId, wave, field, val) {
   orderOverrides[`${defId}_${wave}_${field}`] = val === '' ? null : parseFloat(val)||0;
   localStorage.setItem('orderOverrides', JSON.stringify(orderOverrides));
@@ -5637,7 +5780,12 @@ function renderOrderTable() {
         <td class="plant-name">${w===1?(isSeed?'🌾 ':'🌱 ')+escHtml(d.name)+(group.length>1?' <span style="font-size:.65rem;color:#9ca3af">('+escHtml(d.field||'')+')</span>':''):''}</td>
         <td>${w===1?escHtml(d.season||''):''}</td>
         <td>${w===1?escHtml(d.field||'—'):''}</td>
-        <td><span class="wave-badge">משתל ${w}</span></td>
+        <td style="white-space:nowrap"><span class="wave-badge">משתל ${w}</span>${
+          isWaveDone(d.id, w)
+            ? '<span style="color:#059669;font-weight:700;margin-right:4px" title="טופל '
+              + formatDate(waveDoneAt(d.id,w)) + '">✓</span>'
+            : ''
+        }</td>
         <td class="editable" style="min-width:110px">${(function(){
           var displayVal = waveDateISO(d, w, d.season);
           var displayLabel = displayVal ? waveDateShort(displayVal) : '—';
@@ -6266,7 +6414,7 @@ function _safeScroll(id) {
 }
 
 // ── שיגרת שדה (Field Operations) ──────────────────────────────────
-let fieldOps = JSON.parse(localStorage.getItem('fieldOps') || '[]');
+let fieldOps = _lsLoad('fieldOps', []);
 let opsFilter = 'all';
 if (!settings.opTypes) settings.opTypes = [
   'חריש','דיסקוס','קילטור','יישור / תיחוח','דישון','זיבול',
@@ -6613,7 +6761,7 @@ function renderStorageInfo() {
 }
 
 // ── קטלוג מוצרים (Product Catalog) ────────────────────────────────
-let catalog = JSON.parse(localStorage.getItem('catalog') || '[]');
+let catalog = _lsLoad('catalog', []);
 let pendingCatImg = null;
 let catalogFilter = '';
 
@@ -6971,7 +7119,7 @@ async function exportCatalogItemsToSheets() {
 }
 
 // ── ספקים (Suppliers) ─────────────────────────────────────────────
-let suppliers = JSON.parse(localStorage.getItem('suppliers') || '[]');
+let suppliers = _lsLoad('suppliers', []);
 
 function saveSuppliers() {
   localStorage.setItem('suppliers', JSON.stringify(suppliers));
@@ -7174,7 +7322,7 @@ async function exportSuppliersToSheets() {
 }
 
 // ── מלאי (Inventory) ──────────────────────────────────────────────
-let inventory = JSON.parse(localStorage.getItem('inventory') || '[]');
+let inventory = _lsLoad('inventory', []);
 let invFilter = '';
 if (!settings.invCats) settings.invCats = ['ציוד וחלקי השקייה','זרעים ושתילים','דשנים וחומרי הדברה','כלי עבודה'];
 
@@ -7534,7 +7682,7 @@ function removeInvCat(i) {
 }
 
 // ── רשימת בירורים (Wishlist) ──────────────────────────────────────
-let wishlist = JSON.parse(localStorage.getItem('wishlist') || '[]');
+let wishlist = _lsLoad('wishlist', []);
 let pendingWlImg = null;
 let wlFilter = '';
 
@@ -7621,6 +7769,8 @@ function setWlFilter(val, btn) {
 function renderWishlist() {
   const section = document.getElementById('wishlistSection');
   const el = document.getElementById('wishlistList');
+  if (!Array.isArray(wishlist)) wishlist = [];
+  if (!section || !el) return;
   if (!wishlist.length) { section.style.display = 'none'; return; }
   section.style.display = 'block';
   const statusColor = { 'לבירור':'#fef3c7', 'בבדיקה':'#dbeafe', 'נמצא':'#d1fae5' };
@@ -7779,7 +7929,7 @@ function importFromSheets() {
   input.click();
 }
 function exportCatalogCSV() {
-  var defs = JSON.parse(localStorage.getItem('plantDefs') || '[]');
+  var defs = _lsLoad('plantDefs', []);
   if (!defs.length) { alert('אין נתוני קטלוג לייצוא'); return; }
 
   var headers = [
@@ -7858,7 +8008,7 @@ function exportCatalogCSV() {
 
 async function exportCatalogToSheets() {
   if (!settings.scriptUrl) { showToast('הגדר Sheets URL תחילה','err'); return; }
-  var defs = JSON.parse(localStorage.getItem('plantDefs') || '[]');
+  var defs = _lsLoad('plantDefs', []);
   if (!defs.length) { showToast('אין נתוני קטלוג לייצוא','err'); return; }
 
   function calcDefLocal(d) {
@@ -7921,6 +8071,63 @@ function importAllData(input) {
   };
   reader.readAsText(file);
   input.value = '';
+}
+
+/* ══════ קטיף — טופס וגיליון ══════
+   הקטיף מגיע מטופס גוגל נפרד, והתשובות יושבות בגיליון משלו —
+   לא בגיליון של נבט. מזהה הגיליון מופיע גם בתוך קוד הסקריפט
+   (HARVEST_SS_ID), ולכן ברירת המחדל כאן זהה לו. */
+var HARVEST_SHEET_DEFAULT =
+  'https://docs.google.com/spreadsheets/d/1WgwanfbRBcWMtJQVL5AfcmJD8VQUB5g0AjDxhXMRW54';
+
+function harvestFormUrl()  { return (settings.harvestFormUrl  || '').trim(); }
+function harvestSheetUrl() { return (settings.harvestSheetUrl || '').trim() || HARVEST_SHEET_DEFAULT; }
+
+function saveHarvestUrls() {
+  var f = document.getElementById('cfg-harvest-form');
+  var s = document.getElementById('cfg-harvest-sheet');
+  if (f) settings.harvestFormUrl  = f.value.trim();
+  if (s) settings.harvestSheetUrl = s.value.trim();
+  localStorage.setItem('settings', JSON.stringify(settings));
+  paintHarvestUrls();
+  showToast('✓ נשמר');
+}
+
+function paintHarvestUrls() {
+  var f = document.getElementById('cfg-harvest-form');
+  var s = document.getElementById('cfg-harvest-sheet');
+  if (f && settings.harvestFormUrl)  f.value = settings.harvestFormUrl;
+  if (s && settings.harvestSheetUrl) s.value = settings.harvestSheetUrl;
+  var hint = document.getElementById('harvest-urls-hint');
+  if (hint) {
+    hint.innerHTML = harvestFormUrl()
+      ? '✓ הטופס מוגדר. הכפתור "רישום קטיף חדש" פעיל בלשונית הקטיף.'
+      : 'עדיין אין קישור לטופס. לפתוח את הגיליון, ושם: <b>כלים ← נהל טופס ← עבור לטופס פעיל</b>, ולהעתיק את הכתובת לכאן.';
+  }
+  var btn = document.getElementById('harvest-form-btn');
+  if (btn) {
+    btn.style.opacity = harvestFormUrl() ? '1' : '.45';
+    btn.title = harvestFormUrl() ? 'פותח את טופס הקטיף' : 'עוד לא הוגדר קישור לטופס — בהגדרות';
+  }
+}
+
+function openHarvestForm() {
+  var u = harvestFormUrl();
+  if (!u) {
+    showToast('אין עדיין קישור לטופס — בהגדרות, בכרטיס "קטיף"','err');
+    return;
+  }
+  window.open(u, '_blank');
+}
+
+function openHarvestSheet() { window.open(harvestSheetUrl(), '_blank'); }
+
+function copyHarvestForm() {
+  var u = harvestFormUrl();
+  if (!u) { showToast('אין עדיין קישור לטופס','err'); return; }
+  navigator.clipboard.writeText(u).then(function() {
+    showToast('🔗 הקישור הועתק — אפשר לשלוח לצוות');
+  }, function() { prompt('להעתיק:', u); });
 }
 
 function saveSettings(toast=true) {
@@ -8016,7 +8223,7 @@ function clearData() {
 // נקרא בפתיחת האפליקציה ובכל חזרה אליה מלשונית אחרת.
 async function drainSprayInbox() {
   let inbox;
-  try { inbox = JSON.parse(localStorage.getItem('sprayInbox') || '[]'); }
+  try { inbox = _lsLoad('sprayInbox', []); }
   catch(e) { localStorage.removeItem('sprayInbox'); return; }
   if (!Array.isArray(inbox) || !inbox.length) return;
 
@@ -8144,8 +8351,15 @@ function applyRemote(payload) {
         scriptUrl:  settings.scriptUrl,
         sheetUrl:   settings.sheetUrl,
         sandboxUrl: settings.sandboxUrl,
-        testMode:   settings.testMode
+        testMode:   settings.testMode,
+        /* כתובות הקטיף משותפות לחווה — מי שמשך אותן מקבל אותן.
+           אבל אם מי שדחף לגיליון מעולם לא הגדיר אותן, הן היו
+           נמחקות כאן, כי Object.assign מוחק כל מפתח שחסר בנכנס. */
+        harvestFormUrl:  incoming.harvestFormUrl  || settings.harvestFormUrl  || '',
+        harvestSheetUrl: incoming.harvestSheetUrl || settings.harvestSheetUrl || ''
       })));
+    settings = JSON.parse(localStorage.getItem('settings'));
+    paintHarvestUrls();
   }
   localStorage.setItem('lastRemoteAt', payload.savedAt || '');
   return true;
@@ -8175,8 +8389,8 @@ async function checkRemote() {
     const payload = await fetchRemote();
     if (!payload || !payload.savedAt) return;
 
-    const isEmpty = !(JSON.parse(localStorage.getItem('plantings') || '[]').length)
-                 && !(JSON.parse(localStorage.getItem('tasks')     || '[]').length);
+    const isEmpty = !(_lsLoad('plantings', []).length)
+                 && !(_lsLoad('tasks', []).length);
     if (isEmpty) { applyRemote(payload); location.reload(); return; }
 
     const known = localStorage.getItem('lastRemoteAt') || '';
