@@ -1553,6 +1553,10 @@
       <button class="btn btn-outline" onclick="exportCatalogToSheets()" style="border-color:#16a34a;color:#16a34a">🌿 שלח קטלוג ל-Sheets</button>
       <label class="btn btn-outline" style="cursor:pointer;border-color:#7c3aed;color:#7c3aed">
         📤 ייבוא גיבוי
+        <label class="btn btn-outline btn-sm" style="cursor:pointer;margin-bottom:7px">
+          ➕ ייבוא עונה (מוסיף, לא מוחק)
+          <input type="file" accept=".json" style="display:none" onchange="importSeason(this)">
+        </label>
         <input type="file" accept=".json" style="display:none" onchange="importAllData(this)">
       </label>
     </div>
@@ -8157,6 +8161,71 @@ async function exportCatalogToSheets() {
 
   const ok = await sendToSheets({ _type: 'catalog', rows: rows });
   showToast(ok ? '✓ קטלוג נשלח ל-Sheets — לשונית "קטלוג ירקות"' : 'שגיאה בשליחה', ok ? '' : 'err');
+}
+
+/* ══════ ייבוא עונה — מיזוג, לא החלפה ══════
+   importAllData מוחק הכל ומחליף. זה מוסיף: מינים שאין, גידולים
+   של העונה החדשה, תאריכי משתל ושיבוץ רוטציה — ולא נוגע בשום
+   עונה אחרת, במשימות, במלאי או בכספים. */
+function importSeason(input) {
+  var file = input.files[0]; input.value = '';
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var d;
+    try { d = JSON.parse(e.target.result); }
+    catch (err) { showToast('הקובץ לא נקרא','err'); return; }
+    if (!d._merge || !d._season) { showToast('זה לא קובץ עונה','err'); return; }
+
+    var season = d._season;
+    var exists = !!(rotationPlan[season] && Object.keys(rotationPlan[season]).length);
+    var defsHere = plantDefs.filter(function(x){ return x.season === season; }).length;
+    var msg = 'לייבא את "' + season + '"?\n\n'
+      + '• ' + (d.plantSpecies||[]).length + ' מינים חדשים\n'
+      + '• ' + (d.plantDefs||[]).length + ' גידולים\n'
+      + '• ' + Object.keys((d.rotationPlan||{})[season] || {}).length + ' ערוגות משובצות\n\n'
+      + 'עונות אחרות, משימות, מלאי וכספים — לא ייגעו.';
+    if (exists || defsHere) msg += '\n\n⚠ כבר יש נתונים לעונה הזו. הם יוחלפו.';
+    if (!confirm(msg)) return;
+
+    /* מינים — לפי שם, כדי לא ליצור כפילויות */
+    var idMap = {}, added = 0;
+    (d.plantSpecies || []).forEach(function(s) {
+      var cur = plantSpecies.find(function(x){ return x.name === s.name; });
+      if (cur) { idMap[s.id] = cur.id; }
+      else { plantSpecies.push(s); idMap[s.id] = s.id; added++; }
+    });
+
+    /* גידולים — רק של העונה הזו */
+    plantDefs = plantDefs.filter(function(x){ return x.season !== season; });
+    (d.plantDefs || []).forEach(function(def) {
+      if (idMap[def.speciesId]) def.speciesId = idMap[def.speciesId];
+      plantDefs.push(def);
+    });
+
+    /* תאריכי משתל */
+    Object.keys(d.orderOverrides || {}).forEach(function(k) {
+      orderOverrides[k] = d.orderOverrides[k];
+    });
+
+    /* רוטציה — רק העונה הזו */
+    if (d.rotationPlan && d.rotationPlan[season]) {
+      rotationPlan[season] = d.rotationPlan[season];
+    }
+
+    localStorage.setItem('plantSpecies', JSON.stringify(plantSpecies));
+    localStorage.setItem('plantDefs', JSON.stringify(plantDefs));
+    localStorage.setItem('orderOverrides', JSON.stringify(orderOverrides));
+    saveRotationPlan();
+    if (d._seasonStart) {
+      var ss = _lsLoad('seasonStarts', {}) || {};
+      ss[season] = d._seasonStart;
+      localStorage.setItem('seasonStarts', JSON.stringify(ss));
+    }
+    showToast('✓ "' + season + '" יובאה · ' + added + ' מינים חדשים — טוען מחדש...');
+    setTimeout(function(){ location.reload(); }, 1600);
+  };
+  reader.readAsText(file);
 }
 
 function importAllData(input) {
