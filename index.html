@@ -3292,6 +3292,33 @@ function saveSegHarvestDays(fieldName, bedNum, segIdx, val) {
   if (d > 0 && n > 1) showToast(crop + ' — ' + d + ' ימי קטיף, הוחל על ' + n + ' משתלים');
 }
 
+/* ══════ תחילת קטיף בפועל ══════
+   ה-🧺 הוא צפי: שתילה + ימי גידול. הוא נשאר, כי בעבודה שוטפת
+   צפי שווה הרבה. לידו שדה ריק לעובדה, שממלאים ביד כמו החיסול.
+   העובדה לא מוחקת את הצפי — שניהם זה לצד זה, ואפשר לראות
+   כמה הגידול הקדים או איחר. */
+function saveSegHarvestActual(fieldName, bedNum, segIdx, dateVal) {
+  var c = _segOf(fieldName, bedNum, segIdx); if (!c) return;
+  if (dateVal) c.seg.harvestActual = dateVal; else delete c.seg.harvestActual;
+  _saveSegs(c);
+}
+
+/* סוף קטיף לפי ההתחלה בפועל — הצפי מתעדכן ברגע שיש עובדה */
+function harvestActualEnd(seg) {
+  if (!seg.harvestActual) return null;
+  var hd = Number(seg.harvestDays) || ROT_HARVEST_DAYS_DEFAULT;
+  return _addDays(seg.harvestActual, hd);
+}
+
+/* פער בין הצפי לבין מה שקרה, בימים */
+function harvestDrift(seg) {
+  var est = harvestStart(seg);
+  if (!est || !seg.harvestActual) return null;
+  var act = new Date(seg.harvestActual + 'T00:00:00');
+  if (isNaN(act)) return null;
+  return Math.round((act - est) / 86400000);
+}
+
 /* חיסול בפועל */
 function saveSegCleared(fieldName, bedNum, segIdx, dateVal) {
   var c = _segOf(fieldName, bedNum, segIdx); if (!c) return;
@@ -4055,8 +4082,37 @@ function _renderRotationPlannerInner() {
 
              var hs = harvestStart(s), he = harvestEnd(s);
              if (hs) {
-               out += '<span style="font-size:.58rem;color:#b45309;font-weight:700">🧺 '+_dm(hs)
+               /* הצפי — מתעמעם ברגע שיש תאריך בפועל, אבל לא נעלם */
+               var estDim = s.harvestActual ? ';opacity:.45;font-weight:400' : ';font-weight:700';
+               out += '<span title="צפי: שתילה + ימי גידול" '
+                   +  'style="font-size:.58rem;color:#b45309'+estDim+'">🧺 '+_dm(hs)
                    + (he ? '–'+_dm(he) : '')+'</span>';
+             }
+
+             /* תחילת קטיף בפועל — ידני, ריק עד שממלאים.
+                הכל עטוף ב-span אחד עם white-space:nowrap, כדי שה"עד..."
+                לא ייפרד מהשדה שלו ויידבק ל-🏁 של החיסול. */
+             /* ✓ והשדה נשארים צמודים (כ-95 פיקסל, נכנס בערוגה של 138).
+                הסיכום יורד לשורה משלו — flex-basis:100% מכריח שבירה
+                בתוך ה-flex-wrap — אחרת הוא גולש מהכרטיס. */
+             out += '<span style="display:inline-flex;align-items:center;gap:3px;white-space:nowrap">'
+                 +  '<span style="font-size:.55rem;color:#15803d" title="תחילת קטיף בפועל">✓</span>'
+                 +  '<input type="date" value="'+escAttr(s.harvestActual||'')+'" '
+                 +  'onclick="event.stopPropagation()" title="תחילת קטיף בפועל" '
+                 +  'style="font-size:.55rem;padding:0 2px;border:1px solid #86efac;border-radius:3px;'
+                 +  'width:78px'+(s.harvestActual?';background:#f0fdf4;font-weight:700':'')+'" '
+                 +  'onchange="saveSegHarvestActual(\''+safeField+'\','+i+','+si+',this.value)">'
+                 +  '</span>';
+             if (s.harvestActual) {
+               var ae = harvestActualEnd(s), dr = harvestDrift(s);
+               out += '<span style="flex-basis:100%;font-size:.55rem;color:#15803d;'
+                   +  'line-height:1.3;padding-right:9px">'
+                   + (ae ? '<b>✓ קטיף עד '+_dm(ae)+'</b>' : '')
+                   + (dr !== null && dr !== 0
+                       ? ' <span style="color:'+(dr>0?'#b45309':'#15803d')+'" '
+                         + 'title="פער מול הצפי">('+(dr>0?'+':'')+dr+' ימ׳)</span>'
+                       : '')
+                   + '</span>';
              }
 
              out += '<span style="font-size:.55rem;color:#6b7280;flex-shrink:0">🏁</span>';
