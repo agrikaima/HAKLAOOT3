@@ -2265,13 +2265,17 @@ const CROP_FAMILY = {
   'פלפל':'סולניים','חציל':'סולניים','חצילים':'סולניים',
   'מלפפון':'דלועיים','מלפפונים':'דלועיים','דלועים':'דלועיים',
   'קישוא':'דלועיים','אבטיח':'דלועיים','מלון':'דלועיים',
-  'תירס':'דגניים',
+  'דלעת':'דלועיים','דלורית':'דלועיים','באטרנט':'דלועיים','דלועיים':'דלועיים',
+  'תירס':'דגניים','תירס מתוק':'דגניים',
   'חסה':'מורכבים','עולש':'מורכבים','ארטישוק':'מורכבים',
   'תרד':'ירקות עלים','מנגולד':'ירקות עלים','סלק':'ירקות עלים','בתא':'ירקות עלים',
   'כרוב':'מצליבים','ברוקולי':'מצליבים','כרובית':'מצליבים','קולרבי':'מצליבים','קולורבי':'מצליבים','לפת':'מצליבים','צנונית':'מצליבים',
   'גזר':'סוככים','שמיר':'סוככים','פטרוזיליה':'סוככים','שומר':'סוככים','כוסברה':'סוככים',
   'בצל':'שושניים','שום':'שושניים','כרישה':'שושניים','עירית':'שושניים',
-  'שעועית':'קטניות','אפונה':'קטניות','פול':'קטניות','לוביה':'קטניות',
+  'שעועית':'קטניות','אפונה':'קטניות','אפונת':'קטניות','פול':'קטניות','לוביה':'קטניות',
+  'מיזונה':'מצליבים','רוקט':'מצליבים','חרדל':'מצליבים',
+  'סלרי':'סוככים','סלרית':'סוככים',
+  'בזיל':'שפתניים','ריחן':'שפתניים','נענע':'שפתניים','מרווה':'שפתניים',
   'תפוח אדמה':'סולניים','תפוח אדמה דזירה':'סולניים','תפוח אדמה לבן':'סולניים',
   'עגבניות שרי':'סולניים','עגבנייה שרי':'סולניים',
 };
@@ -2282,7 +2286,23 @@ let cropGroups = _lsLoad('cropGroups', null) || [
   { label:'תפ"א', crops:'תפוח אדמה דזירה,תפוח אדמה לבן' },
 ];
 
-function getFamily(crop) { return CROP_FAMILY[crop] || null; }
+/* חיפוש משפחה. קודם היה חיפוש מדויק בלבד, ולכן "קישוא זוקיני אופק"
+   לא נמצא — רק "קישוא". עכשיו מחפשים מפתח שמוכל בשם, מהארוך לקצר,
+   כדי ש"תפוח אדמה דזירה" ינצח את "תפוח אדמה" ו"כרובית" את "כרוב". */
+var _FAM_KEYS = Object.keys(CROP_FAMILY).sort(function(a,b){ return b.length - a.length; });
+var _famCache = {};
+function getFamily(crop) {
+  if (!crop) return null;
+  if (crop in _famCache) return _famCache[crop];
+  var hit = CROP_FAMILY[crop] || null;
+  if (!hit) {
+    for (var i = 0; i < _FAM_KEYS.length; i++) {
+      if (crop.indexOf(_FAM_KEYS[i]) >= 0) { hit = CROP_FAMILY[_FAM_KEYS[i]]; break; }
+    }
+  }
+  _famCache[crop] = hit;
+  return hit;
+}
 
 // היסטוריה — אדיטיבי (לא מחליף ערכים קיימים)
 function initRotationHistory() {
@@ -3517,6 +3537,19 @@ function getBedSegments(val) {
   if (Array.isArray(val)) return val;
   return [];
 }
+/* ══════ השוואה לעונה קודמת ══════
+   נשבר כשערוגה עברה להחזיק כמה מקטעים: prevCrop קיבל את מערך
+   המקטעים במקום שם ירק, ולכן ההשוואה primCrop===prevCrop אף פעם
+   לא התקיימה ואזהרת "חזרה" לא נדלקה מעולם. עכשיו משווים את כל
+   הירקות שהיו בערוגה מול כל הירקות שבה כעת. */
+function bedCropNames(bedVal) {
+  var out = [];
+  getBedSegments(bedVal).forEach(function(s) {
+    if (s && s.crop && s.crop !== 'מנוחה' && out.indexOf(s.crop) < 0) out.push(s.crop);
+  });
+  return out;
+}
+
 function getBedPrimaryCrop(val) {
   var segs = getBedSegments(val);
   return segs.length ? segs[0].crop : '';
@@ -3853,7 +3886,8 @@ function _renderRotationPlannerInner() {
     const bedEnd   = reverseOrder ? 1 : field.beds;
     const bedStep  = reverseOrder ? -1 : 1;
     for (let i=bedStart; reverseOrder ? i>=bedEnd : i<=bedEnd; i+=bedStep) {
-      const prevCrop = prevPlan[`${field.name}_${i}`]||'';
+      const prevCrops = bedCropNames(prevPlan[`${field.name}_${i}`]);
+      const prevCrop  = prevCrops[0] || '';
       const safeField = field.name.replace(/'/g,"\\'");
       const bedVal   = plan[`${field.name}_${i}`] || null;
       const segs     = getBedSegments(bedVal);
@@ -3873,9 +3907,22 @@ function _renderRotationPlannerInner() {
 
       // conflict on primary crop
       let conflictCls2='', conflictTip2='';
-      if (prevCrop && primCrop && primCrop!=='מנוחה') {
-        if (primCrop===prevCrop) { conflictCls2='rot-conflict'; conflictTip2='⚠️ חזרה'; }
-        else { const cf=getFamily(primCrop),pf=getFamily(prevCrop); if(cf&&pf&&cf===pf){conflictCls2='rot-warn';conflictTip2='⚠️ '+cf;} }
+      if (prevCrops.length) {
+        const nowCrops = bedCropNames(bedVal);
+        const repeat = nowCrops.filter(function(c){ return prevCrops.indexOf(c) >= 0; });
+        if (repeat.length) {
+          conflictCls2 = 'rot-conflict';
+          conflictTip2 = '⚠️ חזרה: ' + repeat.join(', ');
+        } else {
+          const fam = [];
+          nowCrops.forEach(function(c){
+            const cf = getFamily(c); if (!cf) return;
+            prevCrops.forEach(function(pc){
+              if (getFamily(pc) === cf && fam.indexOf(cf) < 0) fam.push(cf);
+            });
+          });
+          if (fam.length) { conflictCls2 = 'rot-warn'; conflictTip2 = '⚠️ ' + fam.join(', '); }
+        }
       }
 
       // colored bar
@@ -4184,7 +4231,10 @@ function _renderRotationPlannerInner() {
         }
       }
 
-      var prevHtml2 = prevCrop ? '<div class="rot-prev-crop">'+escHtml(prevCrop)+'</div>' : '';
+      var prevHtml2 = prevCrops.length
+        ? '<div class="rot-prev-crop" title="היה כאן בעונה שבהשוואה">↩ '
+          + escHtml(prevCrops.join(' · ')) + '</div>'
+        : '';
       var confHtml2 = conflictTip2 ? '<div class="rot-conflict-tip">'+conflictTip2+'</div>' : '';
 
       var season2 = document.getElementById('rot-plan-season') ? document.getElementById('rot-plan-season').value.trim() : '';
